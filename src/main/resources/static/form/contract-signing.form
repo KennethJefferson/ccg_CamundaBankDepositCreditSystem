@@ -1,0 +1,31 @@
+{
+  "components": [
+    {
+      "text": "# Please sign the contract if you want",
+      "type": "text",
+      "id": "contractSigningHeader"
+    },
+    {
+      "text": "By signing this contract, you agree to open a deposit with the selected terms and conditions. Please review all the details before signing.",
+      "type": "text",
+      "id": "contractDescription"
+    },
+    {
+      "key": "isContractSigned",
+      "label": "Sign Contract",
+      "type": "checkbox",
+      "id": "signContractCheckbox",
+      "defaultValue": true,
+      "description": "Please click the checkbox to sign the contract"
+    }
+  ],
+  "type": "default",
+  "id": "contractSigningForm",
+  "executionPlatform": "Camunda Platform",
+  "executionPlatformVersion": "7.22.0",
+  "exporter": {
+    "name": "Camunda Modeler",
+    "version": "5.x"
+  },
+  "schemaVersion": 7
+}

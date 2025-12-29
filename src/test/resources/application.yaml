@@ -1,0 +1,34 @@
+# Test Configuration for Bank Service Application
+# Uses in-memory H2 database for isolated testing
+
+spring:
+  application:
+    name: bank-service-test
+
+  datasource:
+    url: jdbc:h2:mem:camunda-test;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: sa
+
+camunda:
+  bpm:
+    admin-user:
+      id: demo
+      password: demo
+    default-serialization-format: application/json
+    generic-properties:
+      properties:
+        history-time-to-live: P1D
+    # Disable job executor for testing
+    job-execution:
+      enabled: false
+
+server:
+  port: 0
+
+logging:
+  level:
+    org.camunda.bpm.engine: WARN
+    org.camunda.bpm: WARN
+    com.example.bankservice: DEBUG

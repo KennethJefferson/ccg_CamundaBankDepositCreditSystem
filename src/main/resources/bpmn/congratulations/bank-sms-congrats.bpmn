@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  id="Definitions_bankSmsCongrats"
+                  targetNamespace="http://bpmn.io/schema/bpmn"
+                  exporter="Camunda Modeler"
+                  exporterVersion="5.22.0">
+
+  <!--
+    Bank SMS Congratulations Process
+
+    From the transcript:
+    "Welcome back guys in the previous lesson we already created the email congratulations process
+    and now we going to create the SMS congratulations process. It might be very very similar process to email congrats."
+
+    "So my proposition is use maybe 5 seconds. It will be enough for us."
+
+    Process flow:
+    1. Signal Start Event - triggered by "signalSuccessProcessFinished" signal
+    2. Timer Intermediate Catch Event - 5 second delay (PT5S)
+    3. Script Task - Execute bank-sms-congrats.js to log SMS congratulation message
+    4. End Event - Process completion
+  -->
+
+  <bpmn:signal id="Signal_successProcessFinished" name="signalSuccessProcessFinished" />
+
+  <bpmn:process id="bankSmsCongratsId" name="Bank SMS Congrats" isExecutable="true">
+
+    <!-- Start SMS Congrats Event - Signal triggered -->
+    <bpmn:startEvent id="startSmsCongratsEvent" name="Start SMS Congrats Event">
+      <bpmn:signalEventDefinition id="SignalEventDefinition_smsStart"
+                                   signalRef="Signal_successProcessFinished" />
+      <bpmn:outgoing>Flow_toSmsDelayTimer</bpmn:outgoing>
+    </bpmn:startEvent>
+
+    <bpmn:sequenceFlow id="Flow_toSmsDelayTimer"
+                       sourceRef="startSmsCongratsEvent"
+                       targetRef="smsDelayTimerId" />
+
+    <!-- SMS Delay Timer - 5 seconds delay -->
+    <!-- From transcript: "So my proposition is use maybe 5 seconds. It will be enough for us." -->
+    <bpmn:intermediateCatchEvent id="smsDelayTimerId" name="SMS Delay Timer">
+      <bpmn:incoming>Flow_toSmsDelayTimer</bpmn:incoming>
+      <bpmn:outgoing>Flow_toSmsCongratsScript</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="TimerEventDefinition_smsDelay">
+        <bpmn:timeDuration xsi:type="bpmn:tFormalExpression">PT5S</bpmn:timeDuration>
+      </bpmn:timerEventDefinition>
+    </bpmn:intermediateCatchEvent>
+
+    <bpmn:sequenceFlow id="Flow_toSmsCongratsScript"
+                       sourceRef="smsDelayTimerId"
+                       targetRef="activityCongratsSmsAfterwardsId" />
+
+    <!-- Activity Congrats SMS Afterwards - Script Task -->
+    <bpmn:scriptTask id="activityCongratsSmsAfterwardsId"
+                     name="Activity Congrats SMS Afterwards"
+                     scriptFormat="javascript"
+                     camunda:resource="script/congratulations/bank-sms-congrats.js">
+      <bpmn:incoming>Flow_toSmsCongratsScript</bpmn:incoming>
+      <bpmn:outgoing>Flow_toSmsCongratsEndEvent</bpmn:outgoing>
+    </bpmn:scriptTask>
+
+    <bpmn:sequenceFlow id="Flow_toSmsCongratsEndEvent"
+                       sourceRef="activityCongratsSmsAfterwardsId"
+                       targetRef="smsCongratsEndEvent" />
+
+    <!-- SMS Congrats End Event -->
+    <!-- Note: SMS process uses regular end event, not terminate, so email process can continue -->
+    <bpmn:endEvent id="smsCongratsEndEvent" name="SMS Congrats End Event">
+      <bpmn:incoming>Flow_toSmsCongratsEndEvent</bpmn:incoming>
+    </bpmn:endEvent>
+
+  </bpmn:process>
+
+  <bpmndi:BPMNDiagram id="BPMNDiagram_bankSmsCongrats">
+    <bpmndi:BPMNPlane id="BPMNPlane_bankSmsCongrats" bpmnElement="bankSmsCongratsId">
+
+      <!-- Start Signal Event -->
+      <bpmndi:BPMNShape id="Shape_startSmsCongratsEvent" bpmnElement="startSmsCongratsEvent">
+        <dc:Bounds x="179" y="99" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="155" y="142" width="85" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Timer Catch Event -->
+      <bpmndi:BPMNShape id="Shape_smsDelayTimerId" bpmnElement="smsDelayTimerId">
+        <dc:Bounds x="292" y="99" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="268" y="142" width="85" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Script Task -->
+      <bpmndi:BPMNShape id="Shape_activityCongratsSmsAfterwardsId" bpmnElement="activityCongratsSmsAfterwardsId">
+        <dc:Bounds x="410" y="77" width="100" height="80" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+
+      <!-- End Event -->
+      <bpmndi:BPMNShape id="Shape_smsCongratsEndEvent" bpmnElement="smsCongratsEndEvent">
+        <dc:Bounds x="592" y="99" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="567" y="142" width="87" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Sequence Flows -->
+      <bpmndi:BPMNEdge id="Edge_toSmsDelayTimer" bpmnElement="Flow_toSmsDelayTimer">
+        <di:waypoint x="215" y="117" />
+        <di:waypoint x="292" y="117" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_toSmsCongratsScript" bpmnElement="Flow_toSmsCongratsScript">
+        <di:waypoint x="328" y="117" />
+        <di:waypoint x="410" y="117" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_toSmsCongratsEndEvent" bpmnElement="Flow_toSmsCongratsEndEvent">
+        <di:waypoint x="510" y="117" />
+        <di:waypoint x="592" y="117" />
+      </bpmndi:BPMNEdge>
+
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

@@ -1,0 +1,59 @@
+# Bank Service Application Configuration
+# Camunda BPM with Spring Boot 3.3.x
+
+# Application name - identifies the application in logs and monitoring
+spring:
+  application:
+    name: bank-service
+
+  # H2 Database Configuration
+  # Embedded database for Camunda - stored as local file, not just in memory
+  datasource:
+    url: jdbc:h2:file:./camunda-h2-database
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: sa
+
+  # H2 Console - for database access via browser
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+
+# Camunda BPM Configuration
+camunda:
+  bpm:
+    # Default admin user credentials
+    # You can log in to Camunda TaskList, Cockpit, Admin with this account
+    admin-user:
+      id: demo
+      password: demo
+      firstName: Demo
+      lastName: User
+
+    # Default serialization format - JSON for serializing complex variables
+    # Required for working with SPIN, JSON variables and fill expressions
+    default-serialization-format: application/json
+
+    # Generic properties
+    generic-properties:
+      properties:
+        # History time to live - controls how long history process instances
+        # and variables are kept before eligible for cleanup (ISO 8601 format)
+        history-time-to-live: P1D
+
+    # Filter configuration for TaskList
+    filter:
+      create: All tasks
+
+# Server Configuration
+server:
+  port: 1818
+
+# Logging Configuration
+# Useful for diagnostic issues during process execution
+logging:
+  level:
+    org.camunda.bpm.engine: INFO
+    org.camunda.bpm: INFO
+    com.example.bankservice: DEBUG

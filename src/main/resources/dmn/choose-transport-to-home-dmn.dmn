@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/"
+             xmlns:dmndi="https://www.omg.org/spec/DMN/20191111/DMNDI/"
+             xmlns:dc="http://www.omg.org/spec/DMN/20180521/DC/"
+             xmlns:camunda="http://camunda.org/schema/1.0/dmn"
+             xmlns:biodi="http://bpmn.io/schema/dmn/biodi/2.0"
+             id="Definitions_chooseTransportToHome"
+             name="DRD Choose Transport To Home DMN General"
+             namespace="http://camunda.org/schema/1.0/dmn"
+             exporter="Camunda Modeler"
+             exporterVersion="5.22.0">
+
+  <!--
+    Choose Transport To Home DMN Decision Table
+
+    From the transcript:
+    "In case the money is less or equal to for example $10. The client does not have enough money.
+    So it might be transport might be walking."
+
+    "The next one condition. It might be from $10 to $20. In case client has something like $11, $12, $19.
+    The diamond diagram returns as the city bus."
+
+    "The next one condition. It might be between $20 and $30. In this case it might be the metro."
+
+    "The next one might be between $30 and $40. It's a lot of money. So client may be going home by taxi."
+
+    "And last one condition. In our case it may be in case the client has more than $40.
+    He have opportunity to get a rent car."
+
+    Input: client.wallet.moneyCount (as money)
+    Output: transport (string) - walking, city bus, metro, taxi, rent car
+  -->
+
+  <decision id="choose-transport-to-home-dmn" name="Choose Transport To Home DMN">
+
+    <decisionTable id="DecisionTable_chooseTransport" hitPolicy="FIRST">
+
+      <!-- Input Column: Money in wallet -->
+      <input id="Input_money" label="Which Way Of Going Home" camunda:inputVariable="money">
+        <inputExpression id="InputExpression_money" typeRef="double">
+          <text>money</text>
+        </inputExpression>
+      </input>
+
+      <!-- Output Column: Transport type -->
+      <output id="Output_transport" label="Desired Transport" name="transport" typeRef="string">
+        <outputValues id="OutputValues_transport">
+          <text>"walking","city bus","metro","taxi","rent car"</text>
+        </outputValues>
+      </output>
+
+      <!-- Rule 1: Less than or equal to $10 -> walking -->
+      <!-- From transcript: "In case the money is less or equal to for example $10.
+           The client does not have enough money. So it might be transport might be walking."
+           Comment: "Client has no money :(" -->
+      <rule id="Rule_walking">
+        <description>Client has no money :(</description>
+        <inputEntry id="InputEntry_walking">
+          <text><![CDATA[<= 10]]></text>
+        </inputEntry>
+        <outputEntry id="OutputEntry_walking">
+          <text>"walking"</text>
+        </outputEntry>
+      </rule>
+
+      <!-- Rule 2: Between $10 and $20 (exclusive of 10, inclusive of 20) -> city bus -->
+      <!-- From transcript: "The next one condition. It might be from $10 to $20.
+           In case client has something like $11, $12, $19. The diamond diagram returns as the city bus." -->
+      <rule id="Rule_cityBus">
+        <description>Client going home by city bus</description>
+        <inputEntry id="InputEntry_cityBus">
+          <text>(10..20]</text>
+        </inputEntry>
+        <outputEntry id="OutputEntry_cityBus">
+          <text>"city bus"</text>
+        </outputEntry>
+      </rule>
+
+      <!-- Rule 3: Between $20 and $30 (exclusive of 20, inclusive of 30) -> metro -->
+      <!-- From transcript: "The next one condition. It might be between $20 and $30.
+           In this case it might be the metro. Client and going home on the metro." -->
+      <rule id="Rule_metro">
+        <description>Client going home on the metro</description>
+        <inputEntry id="InputEntry_metro">
+          <text>(20..30]</text>
+        </inputEntry>
+        <outputEntry id="OutputEntry_metro">
+          <text>"metro"</text>
+        </outputEntry>
+      </rule>
+
+      <!-- Rule 4: Between $30 and $40 (exclusive of 30, inclusive of 40) -> taxi -->
+      <!-- From transcript: "The next one might be between $30 and $40. It's a lot of money.
+           So client may be going home by taxi. Why not? He is a rich guy." -->
+      <rule id="Rule_taxi">
+        <description>Client going home by taxi - he is a rich guy!</description>
+        <inputEntry id="InputEntry_taxi">
+          <text>(30..40]</text>
+        </inputEntry>
+        <outputEntry id="OutputEntry_taxi">
+          <text>"taxi"</text>
+        </outputEntry>
+      </rule>
+
+      <!-- Rule 5: More than $40 -> rent car -->
+      <!-- From transcript: "And last one condition. In our case it may be in case the client
+           has more than $40. He have opportunity to get a rent car." -->
+      <rule id="Rule_rentCar">
+        <description>Client has opportunity to get a rent car</description>
+        <inputEntry id="InputEntry_rentCar">
+          <text><![CDATA[> 40]]></text>
+        </inputEntry>
+        <outputEntry id="OutputEntry_rentCar">
+          <text>"rent car"</text>
+        </outputEntry>
+      </rule>
+
+    </decisionTable>
+  </decision>
+
+  <dmndi:DMNDI>
+    <dmndi:DMNDiagram id="DMNDiagram_chooseTransport">
+      <dmndi:DMNShape id="DMNShape_chooseTransportDecision" dmnElementRef="choose-transport-to-home-dmn">
+        <dc:Bounds height="80" width="180" x="160" y="100" />
+      </dmndi:DMNShape>
+    </dmndi:DMNDiagram>
+  </dmndi:DMNDI>
+
+</definitions>

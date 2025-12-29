@@ -1,0 +1,50 @@
+# Integration Test Configuration for Bank Service Application
+# From the transcript:
+# "In this lesson we are going to prepare some test data for our integration test.
+# And first of all we have to create the application integration test as property for our test."
+
+spring:
+  application:
+    name: bank-service-integration-test
+
+  datasource:
+    url: jdbc:h2:mem:camunda-integration-test;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: sa
+
+  # From transcript: "so in case during our test we want to check what we have in our database
+  # we can enable h2 console"
+  h2:
+    console:
+      enabled: true
+
+camunda:
+  bpm:
+    admin-user:
+      id: demo
+      password: demo
+    # From transcript: "default serialization format application JSON"
+    default-serialization-format: application/json
+    generic-properties:
+      properties:
+        # From transcript: "history-time-to-live p1d"
+        history-time-to-live: P1D
+    # From transcript: "we have to add here one more property it is auto deployment enable true
+    # so during the running our test spring boot application will auto deploy our process automatically"
+    auto-deployment-enabled: true
+    # From transcript: "Commando PPM Job Enable False. So this property disable job execution,
+    # asynchronous task, timers, during tests. Useful because tests often don't need actual async execution."
+    job-execution:
+      enabled: false
+
+server:
+  port: 0
+
+logging:
+  level:
+    org.camunda.bpm.engine: INFO
+    org.camunda.bpm: INFO
+    # From transcript: "we can change the test. the name default serialization format...
+    # we can use here for example debug in case we going to find some error"
+    com.example.bankservice: DEBUG

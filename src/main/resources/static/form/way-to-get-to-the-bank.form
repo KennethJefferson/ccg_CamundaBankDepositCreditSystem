@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 16,
+  "exporter": {
+    "name": "Camunda Web Modeler",
+    "version": "7.22.0"
+  },
+  "components": [
+    {
+      "type": "radio",
+      "key": "transportMode",
+      "label": "Taxi or Walk",
+      "description": "Taxi or Walk - Choose transport to the bank",
+      "values": [
+        {
+          "label": "Taxi",
+          "value": "taxi"
+        },
+        {
+          "label": "Walk",
+          "value": "walk"
+        }
+      ],
+      "defaultValue": "walk",
+      "validate": {
+        "required": true
+      },
+      "layout": {
+        "columns": 10
+      }
+    },
+    {
+      "type": "textfield",
+      "key": "taxiCost",
+      "label": "Cost of Taxi",
+      "description": "Cost of taxi to driving to the bank (decimal only)",
+      "defaultValue": "0.0",
+      "validate": {
+        "pattern": "^\\d+(\\.\\d{1,2})?$"
+      },
+      "conditional": {
+        "hide": "=transportMode != 'taxi'"
+      },
+      "layout": {
+        "columns": 7
+      }
+    }
+  ],
+  "type": "default",
+  "id": "way-to-get-to-the-bank-form"
+}

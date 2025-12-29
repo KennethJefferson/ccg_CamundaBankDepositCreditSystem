@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  id="Definitions_bankEmailCongrats"
+                  targetNamespace="http://bpmn.io/schema/bpmn"
+                  exporter="Camunda Modeler"
+                  exporterVersion="5.22.0">
+
+  <!--
+    Bank Email Congratulations Process
+
+    From the transcript:
+    "After implementing our signal we are going to implement two apart processes.
+    It processes of SMS congratulation and email congratulation.
+    Let's imagine situation when client have obtained the credit or the open deposit
+    and he going home. And after five minutes or maybe five hours with some delay
+    the bank will send congratulations SMS to client with some text.
+    And after maybe ten hours or ten minutes bank additionally going to send email
+    with some congratulation text to the client."
+
+    Process flow:
+    1. Signal Start Event - triggered by "signalSuccessProcessFinished" signal
+    2. Timer Intermediate Catch Event - 10 second delay (PT10S)
+    3. Script Task - Execute bank-email-congrats.js to log congratulation message
+    4. Terminate End Event - Finish all processes
+  -->
+
+  <bpmn:signal id="Signal_successProcessFinished" name="signalSuccessProcessFinished" />
+
+  <bpmn:process id="bankEmailCongratsId" name="Bank Email Congrats" isExecutable="true">
+
+    <!-- Start Email Congrats Event - Signal triggered -->
+    <bpmn:startEvent id="startEmailCongratsEvent" name="Start Email Congrats Event">
+      <bpmn:signalEventDefinition id="SignalEventDefinition_emailStart"
+                                   signalRef="Signal_successProcessFinished" />
+      <bpmn:outgoing>Flow_toEmailDelayTimer</bpmn:outgoing>
+    </bpmn:startEvent>
+
+    <bpmn:sequenceFlow id="Flow_toEmailDelayTimer"
+                       sourceRef="startEmailCongratsEvent"
+                       targetRef="emailDelayTimerId" />
+
+    <!-- Email Delay Timer - 10 seconds delay -->
+    <!-- From transcript: "So we use the maybe 10 seconds. So we use pt 10 seconds. So period 10 seconds." -->
+    <bpmn:intermediateCatchEvent id="emailDelayTimerId" name="Email Delay Timer">
+      <bpmn:incoming>Flow_toEmailDelayTimer</bpmn:incoming>
+      <bpmn:outgoing>Flow_toEmailCongratsScript</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="TimerEventDefinition_emailDelay">
+        <bpmn:timeDuration xsi:type="bpmn:tFormalExpression">PT10S</bpmn:timeDuration>
+      </bpmn:timerEventDefinition>
+    </bpmn:intermediateCatchEvent>
+
+    <bpmn:sequenceFlow id="Flow_toEmailCongratsScript"
+                       sourceRef="emailDelayTimerId"
+                       targetRef="activityCongratsEmailAfterwardsId" />
+
+    <!-- Activity Congrats Email Afterwards - Script Task -->
+    <!-- From transcript: "The name of this print task might be something like activity congrats email afterwards" -->
+    <bpmn:scriptTask id="activityCongratsEmailAfterwardsId"
+                     name="Activity Congrats Email Afterwards"
+                     scriptFormat="javascript"
+                     camunda:resource="script/congratulations/bank-email-congrats.js">
+      <bpmn:incoming>Flow_toEmailCongratsScript</bpmn:incoming>
+      <bpmn:outgoing>Flow_toEmailCongratsEndEvent</bpmn:outgoing>
+    </bpmn:scriptTask>
+
+    <bpmn:sequenceFlow id="Flow_toEmailCongratsEndEvent"
+                       sourceRef="activityCongratsEmailAfterwardsId"
+                       targetRef="emailCongratsEndEvent" />
+
+    <!-- Email Congrats End Event - Terminate to finish all processes -->
+    <!-- From transcript: "Terminate end event will finish the all our processes. Not exactly this one bank email but all our processes." -->
+    <bpmn:endEvent id="emailCongratsEndEvent" name="Email Congrats End Event">
+      <bpmn:incoming>Flow_toEmailCongratsEndEvent</bpmn:incoming>
+      <bpmn:terminateEventDefinition id="TerminateEventDefinition_emailEnd" />
+    </bpmn:endEvent>
+
+  </bpmn:process>
+
+  <bpmndi:BPMNDiagram id="BPMNDiagram_bankEmailCongrats">
+    <bpmndi:BPMNPlane id="BPMNPlane_bankEmailCongrats" bpmnElement="bankEmailCongratsId">
+
+      <!-- Start Signal Event -->
+      <bpmndi:BPMNShape id="Shape_startEmailCongratsEvent" bpmnElement="startEmailCongratsEvent">
+        <dc:Bounds x="179" y="99" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="155" y="142" width="85" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Timer Catch Event -->
+      <bpmndi:BPMNShape id="Shape_emailDelayTimerId" bpmnElement="emailDelayTimerId">
+        <dc:Bounds x="292" y="99" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="268" y="142" width="85" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Script Task -->
+      <bpmndi:BPMNShape id="Shape_activityCongratsEmailAfterwardsId" bpmnElement="activityCongratsEmailAfterwardsId">
+        <dc:Bounds x="410" y="77" width="100" height="80" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+
+      <!-- Terminate End Event -->
+      <bpmndi:BPMNShape id="Shape_emailCongratsEndEvent" bpmnElement="emailCongratsEndEvent">
+        <dc:Bounds x="592" y="99" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="567" y="142" width="87" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Sequence Flows -->
+      <bpmndi:BPMNEdge id="Edge_toEmailDelayTimer" bpmnElement="Flow_toEmailDelayTimer">
+        <di:waypoint x="215" y="117" />
+        <di:waypoint x="292" y="117" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_toEmailCongratsScript" bpmnElement="Flow_toEmailCongratsScript">
+        <di:waypoint x="328" y="117" />
+        <di:waypoint x="410" y="117" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_toEmailCongratsEndEvent" bpmnElement="Flow_toEmailCongratsEndEvent">
+        <di:waypoint x="510" y="117" />
+        <di:waypoint x="592" y="117" />
+      </bpmndi:BPMNEdge>
+
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

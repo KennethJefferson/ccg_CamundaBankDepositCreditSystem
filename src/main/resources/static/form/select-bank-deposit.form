@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 16,
+  "exporter": {
+    "name": "Camunda Web Modeler",
+    "version": "7.22.0"
+  },
+  "components": [
+    {
+      "type": "text",
+      "text": "## Available Deposits\nPlease review the list of deposits and select one to open.",
+      "layout": {
+        "columns": 16
+      }
+    },
+    {
+      "type": "radio",
+      "key": "selectedDepositId",
+      "label": "Select Deposit",
+      "description": "Choose the deposit you want to open",
+      "values": [
+        {
+          "label": "Standard Savings (USD) - 5% rate, 12 months, min $100",
+          "value": "DEP001"
+        },
+        {
+          "label": "Premium Deposit (USD) - 7% rate, 24 months, min $5,000",
+          "value": "DEP002"
+        },
+        {
+          "label": "Short Term Savings (USD) - 3% rate, 3 months, min $50",
+          "value": "DEP003"
+        },
+        {
+          "label": "Euro Savings (EUR) - 4% rate, 12 months, min 100 EUR",
+          "value": "DEP004"
+        }
+      ],
+      "defaultValue": "DEP001",
+      "validate": {
+        "required": true
+      },
+      "layout": {
+        "columns": 16
+      }
+    },
+    {
+      "type": "textfield",
+      "key": "depositAmount",
+      "label": "Deposit Amount",
+      "description": "Enter the amount you want to deposit (decimal only)",
+      "defaultValue": "100.00",
+      "validate": {
+        "required": true,
+        "pattern": "^\\d+(\\.\\d{1,2})?$"
+      },
+      "layout": {
+        "columns": 8
+      }
+    },
+    {
+      "type": "checkbox",
+      "key": "confirmDeposit",
+      "label": "I confirm I want to open this deposit",
+      "description": "Check this box to confirm your selection",
+      "defaultValue": false,
+      "validate": {
+        "required": true
+      },
+      "layout": {
+        "columns": 16
+      }
+    }
+  ],
+  "type": "default",
+  "id": "select-bank-deposit-form"
+}

@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 16,
+  "exporter": {
+    "name": "Camunda Web Modeler",
+    "version": "7.22.0"
+  },
+  "components": [
+    {
+      "type": "radio",
+      "key": "ticket",
+      "label": "Choose Ticket Type",
+      "description": "Choose ticket in the Q machine - Deposit or Credit",
+      "values": [
+        {
+          "label": "Deposit",
+          "value": "deposit"
+        },
+        {
+          "label": "Credit",
+          "value": "credit"
+        }
+      ],
+      "defaultValue": "deposit",
+      "validate": {
+        "required": true
+      },
+      "layout": {
+        "columns": 10
+      }
+    }
+  ],
+  "type": "default",
+  "id": "q-machine-form"
+}

@@ -1,0 +1,63 @@
+{
+  "components": [
+    {
+      "text": "<h1><em>Please enter count of money you want to deposit replenish</em></h1>",
+      "type": "text",
+      "id": "depositReplenishmentHeader"
+    },
+    {
+      "key": "moneyOnClientWallet",
+      "label": "Money on client wallet",
+      "type": "number",
+      "id": "moneyOnWalletField",
+      "appearance": {
+        "prefixAdorner": "{{client.wallet.moneyCount}}"
+      },
+      "readonly": true,
+      "description": "Current balance in your wallet",
+      "layout": {
+        "columns": 6
+      }
+    },
+    {
+      "key": "minimalRequiredSum",
+      "label": "Minimal required sum to deposit replenish",
+      "type": "number",
+      "id": "minimalSumField",
+      "appearance": {
+        "prefixAdorner": "{{preparedDepositContract.amount}}"
+      },
+      "readonly": true,
+      "description": "Minimum amount required for this deposit",
+      "layout": {
+        "columns": 7
+      }
+    },
+    {
+      "key": "paidMoney",
+      "label": "Count of money you want to replenish",
+      "type": "number",
+      "id": "paidMoneyField",
+      "validate": {
+        "required": true,
+        "min": 0,
+        "max": 999999
+      },
+      "defaultValue": 11.11,
+      "decimalDigits": 2,
+      "description": "Enter the amount you want to deposit",
+      "layout": {
+        "columns": 6
+      }
+    }
+  ],
+  "type": "default",
+  "id": "depositReplenishmentForm",
+  "executionPlatform": "Camunda Platform",
+  "executionPlatformVersion": "7.22.0",
+  "exporter": {
+    "name": "Camunda Modeler",
+    "version": "5.x"
+  },
+  "schemaVersion": 7
+}

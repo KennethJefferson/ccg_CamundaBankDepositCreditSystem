@@ -1,0 +1,415 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  id="Definitions_mainDepositCreditProcess"
+                  targetNamespace="http://bpmn.io/schema/bpmn"
+                  exporter="Camunda Modeler"
+                  exporterVersion="5.22.0">
+
+  <!--
+    Main Deposit Credit Process - Orchestration Process
+
+    From the transcript (Integration Test lessons):
+    "we are going to test our flow has started from the main deposit credit process
+    next one we are going to our deposit opening process"
+
+    "after starting the main deposit credit process the token will arrived here to go into a bank.
+    And ID of this user task is going-to-bank-id"
+
+    "after the user task get ticket in the queue machine, token should arrive to open deposit call activity"
+
+    Process flow:
+    1. Start Event
+    2. User Task: Go to Bank (going-to-bank-id) - captures transportMode and taxiCost
+    3. Exclusive Gateway: Is Transport Taxi?
+    4. Service Task: Pay for Taxi (pay-for-taxi-id) - TaxiPaymentDelegate
+    5. Exclusive Gateway: Merge after taxi payment
+    6. User Task: Get Ticket in Queue Machine (get-ticket-in-queue-machine-id)
+    7. Exclusive Gateway: What ticket type?
+    8. Call Activity: Open Deposit OR Obtain Credit
+    9. Call Activity: Going Home Process
+    10. Signal Intermediate Event: Signal Success Process Finished
+    11. End Event
+  -->
+
+  <bpmn:signal id="Signal_successProcessFinished" name="signalSuccessProcessFinished" />
+
+  <bpmn:process id="main-deposit-credit-process" name="Main Deposit Credit Process" isExecutable="true"
+                camunda:historyTimeToLive="P1D">
+
+    <!-- Start Event -->
+    <bpmn:startEvent id="startMainProcessEvent" name="Start Main Process">
+      <bpmn:outgoing>Flow_toGoToBank</bpmn:outgoing>
+    </bpmn:startEvent>
+
+    <bpmn:sequenceFlow id="Flow_toGoToBank" sourceRef="startMainProcessEvent" targetRef="going-to-bank-id" />
+
+    <!-- User Task: Go to Bank -->
+    <!-- From transcript: "And ID of this user task is going-to-bank-id" -->
+    <!-- "we have two part and as a result of first and second part we want to be variables
+         we name transport mode and with name taxi cost" -->
+    <bpmn:userTask id="going-to-bank-id" name="Go to Bank"
+                   camunda:formKey="embedded:app:forms/way-to-get-to-the-bank.form">
+      <bpmn:extensionElements>
+        <camunda:formData>
+          <camunda:formField id="transportMode" label="Transport Mode" type="string" />
+          <camunda:formField id="taxiCost" label="Taxi Cost" type="string" />
+        </camunda:formData>
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_toGoToBank</bpmn:incoming>
+      <bpmn:outgoing>Flow_toIsTransportTaxiGateway</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:sequenceFlow id="Flow_toIsTransportTaxiGateway" sourceRef="going-to-bank-id"
+                       targetRef="isTransportTaxiGateway" />
+
+    <!-- Exclusive Gateway: Is Transport Taxi? -->
+    <bpmn:exclusiveGateway id="isTransportTaxiGateway" name="Is Transport Taxi?">
+      <bpmn:incoming>Flow_toIsTransportTaxiGateway</bpmn:incoming>
+      <bpmn:outgoing>Flow_taxiYes</bpmn:outgoing>
+      <bpmn:outgoing>Flow_taxiNo</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <!-- Taxi path - Yes -->
+    <bpmn:sequenceFlow id="Flow_taxiYes" name="Yes" sourceRef="isTransportTaxiGateway"
+                       targetRef="pay-for-taxi-id">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">
+        ${transportMode == 'taxi'}
+      </bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+
+    <!-- Service Task: Pay for Taxi -->
+    <!-- From transcript: "pay for the taxi is service task and we use the service task without
+         asynchronous continuation so commoda automatically has passed this task" -->
+    <bpmn:serviceTask id="pay-for-taxi-id" name="Pay for Taxi"
+                      camunda:delegateExpression="${taxiPaymentDelegate}">
+      <bpmn:incoming>Flow_taxiYes</bpmn:incoming>
+      <bpmn:outgoing>Flow_afterTaxiPayment</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:sequenceFlow id="Flow_afterTaxiPayment" sourceRef="pay-for-taxi-id"
+                       targetRef="mergeTaxiGateway" />
+
+    <!-- Taxi path - No (default) -->
+    <bpmn:sequenceFlow id="Flow_taxiNo" name="No" sourceRef="isTransportTaxiGateway"
+                       targetRef="mergeTaxiGateway">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">
+        ${transportMode != 'taxi'}
+      </bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+
+    <!-- Merge Gateway after taxi decision -->
+    <bpmn:exclusiveGateway id="mergeTaxiGateway" name="Merge">
+      <bpmn:incoming>Flow_afterTaxiPayment</bpmn:incoming>
+      <bpmn:incoming>Flow_taxiNo</bpmn:incoming>
+      <bpmn:outgoing>Flow_toGetTicket</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:sequenceFlow id="Flow_toGetTicket" sourceRef="mergeTaxiGateway"
+                       targetRef="get-ticket-in-queue-machine-id" />
+
+    <!-- User Task: Get Ticket in Queue Machine -->
+    <!-- From transcript: "token should arrived here to get ticket in a queue machine task"
+         "we going to use variable with name ticket as a result as a outcome variable" -->
+    <bpmn:userTask id="get-ticket-in-queue-machine-id" name="Get Ticket in Queue Machine"
+                   camunda:formKey="embedded:app:forms/q-machine.form">
+      <bpmn:extensionElements>
+        <camunda:formData>
+          <camunda:formField id="ticket" label="Select Service" type="enum">
+            <camunda:value id="deposit" name="Open Deposit" />
+            <camunda:value id="credit" name="Obtain Credit" />
+          </camunda:formField>
+        </camunda:formData>
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_toGetTicket</bpmn:incoming>
+      <bpmn:outgoing>Flow_toTicketTypeGateway</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:sequenceFlow id="Flow_toTicketTypeGateway" sourceRef="get-ticket-in-queue-machine-id"
+                       targetRef="ticketTypeGateway" />
+
+    <!-- Exclusive Gateway: What Ticket Type? -->
+    <bpmn:exclusiveGateway id="ticketTypeGateway" name="What Ticket Type?">
+      <bpmn:incoming>Flow_toTicketTypeGateway</bpmn:incoming>
+      <bpmn:outgoing>Flow_toDepositOpening</bpmn:outgoing>
+      <bpmn:outgoing>Flow_toCreditObtaining</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <!-- Deposit path -->
+    <bpmn:sequenceFlow id="Flow_toDepositOpening" name="Deposit" sourceRef="ticketTypeGateway"
+                       targetRef="deposit-opening-call-activity">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">
+        ${ticket == 'deposit'}
+      </bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+
+    <!-- Call Activity: Deposit Opening -->
+    <!-- From transcript: "after the user task get ticket in the queue machine,
+         token should arrive to open deposit call activity" -->
+    <bpmn:callActivity id="deposit-opening-call-activity" name="Open Deposit"
+                       calledElement="deposit-opening">
+      <bpmn:extensionElements>
+        <camunda:in businessKey="#{execution.processBusinessKey}" />
+        <camunda:in variables="all" />
+        <camunda:out variables="all" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_toDepositOpening</bpmn:incoming>
+      <bpmn:outgoing>Flow_afterDepositOpening</bpmn:outgoing>
+    </bpmn:callActivity>
+
+    <bpmn:sequenceFlow id="Flow_afterDepositOpening" sourceRef="deposit-opening-call-activity"
+                       targetRef="mergeServiceGateway" />
+
+    <!-- Credit path -->
+    <bpmn:sequenceFlow id="Flow_toCreditObtaining" name="Credit" sourceRef="ticketTypeGateway"
+                       targetRef="credit-obtaining-call-activity">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">
+        ${ticket == 'credit'}
+      </bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+
+    <!-- Call Activity: Credit Obtaining -->
+    <bpmn:callActivity id="credit-obtaining-call-activity" name="Obtain Credit"
+                       calledElement="credit-obtaining">
+      <bpmn:extensionElements>
+        <camunda:in businessKey="#{execution.processBusinessKey}" />
+        <camunda:in variables="all" />
+        <camunda:out variables="all" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_toCreditObtaining</bpmn:incoming>
+      <bpmn:outgoing>Flow_afterCreditObtaining</bpmn:outgoing>
+    </bpmn:callActivity>
+
+    <bpmn:sequenceFlow id="Flow_afterCreditObtaining" sourceRef="credit-obtaining-call-activity"
+                       targetRef="mergeServiceGateway" />
+
+    <!-- Merge Gateway after service selection -->
+    <bpmn:exclusiveGateway id="mergeServiceGateway" name="Merge Services">
+      <bpmn:incoming>Flow_afterDepositOpening</bpmn:incoming>
+      <bpmn:incoming>Flow_afterCreditObtaining</bpmn:incoming>
+      <bpmn:outgoing>Flow_toGoingHome</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:sequenceFlow id="Flow_toGoingHome" sourceRef="mergeServiceGateway"
+                       targetRef="going-home-call-activity" />
+
+    <!-- Call Activity: Going Home -->
+    <!-- From transcript: "additionally after deposit opening process finished we go to
+         route to home process and in going home process we will see how works the dma diagram" -->
+    <bpmn:callActivity id="going-home-call-activity" name="Going Home"
+                       calledElement="going-home">
+      <bpmn:extensionElements>
+        <camunda:in businessKey="#{execution.processBusinessKey}" />
+        <camunda:in variables="all" />
+        <camunda:out variables="all" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_toGoingHome</bpmn:incoming>
+      <bpmn:outgoing>Flow_toSignalSuccess</bpmn:outgoing>
+    </bpmn:callActivity>
+
+    <bpmn:sequenceFlow id="Flow_toSignalSuccess" sourceRef="going-home-call-activity"
+                       targetRef="signalSuccessEvent" />
+
+    <!-- Intermediate Signal Event: Success -->
+    <!-- From transcript: "By signal just to recall we invoke the bank email congrats and
+         bank SMS congratulation process" -->
+    <bpmn:intermediateThrowEvent id="signalSuccessEvent" name="Signal Success">
+      <bpmn:incoming>Flow_toSignalSuccess</bpmn:incoming>
+      <bpmn:outgoing>Flow_toEndMainProcess</bpmn:outgoing>
+      <bpmn:signalEventDefinition id="SignalEventDefinition_success"
+                                   signalRef="Signal_successProcessFinished" />
+    </bpmn:intermediateThrowEvent>
+
+    <bpmn:sequenceFlow id="Flow_toEndMainProcess" sourceRef="signalSuccessEvent"
+                       targetRef="endMainProcessEvent" />
+
+    <!-- End Event -->
+    <bpmn:endEvent id="endMainProcessEvent" name="End Main Process">
+      <bpmn:incoming>Flow_toEndMainProcess</bpmn:incoming>
+    </bpmn:endEvent>
+
+  </bpmn:process>
+
+  <bpmndi:BPMNDiagram id="BPMNDiagram_mainDepositCreditProcess">
+    <bpmndi:BPMNPlane id="BPMNPlane_mainDepositCreditProcess" bpmnElement="main-deposit-credit-process">
+
+      <!-- Start Event -->
+      <bpmndi:BPMNShape id="Shape_startMainProcessEvent" bpmnElement="startMainProcessEvent">
+        <dc:Bounds x="152" y="202" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="132" y="245" width="76" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- User Task: Go to Bank -->
+      <bpmndi:BPMNShape id="Shape_goToBank" bpmnElement="going-to-bank-id">
+        <dc:Bounds x="240" y="180" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- Gateway: Is Transport Taxi -->
+      <bpmndi:BPMNShape id="Shape_isTransportTaxiGateway" bpmnElement="isTransportTaxiGateway"
+                        isMarkerVisible="true">
+        <dc:Bounds x="395" y="195" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="378" y="171" width="84" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Service Task: Pay for Taxi -->
+      <bpmndi:BPMNShape id="Shape_payForTaxi" bpmnElement="pay-for-taxi-id">
+        <dc:Bounds x="490" y="100" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- Gateway: Merge Taxi -->
+      <bpmndi:BPMNShape id="Shape_mergeTaxiGateway" bpmnElement="mergeTaxiGateway"
+                        isMarkerVisible="true">
+        <dc:Bounds x="635" y="195" width="50" height="50" />
+      </bpmndi:BPMNShape>
+
+      <!-- User Task: Get Ticket in Queue Machine -->
+      <bpmndi:BPMNShape id="Shape_getTicket" bpmnElement="get-ticket-in-queue-machine-id">
+        <dc:Bounds x="730" y="180" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- Gateway: Ticket Type -->
+      <bpmndi:BPMNShape id="Shape_ticketTypeGateway" bpmnElement="ticketTypeGateway"
+                        isMarkerVisible="true">
+        <dc:Bounds x="875" y="195" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="857" y="171" width="86" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Call Activity: Deposit Opening -->
+      <bpmndi:BPMNShape id="Shape_depositOpening" bpmnElement="deposit-opening-call-activity">
+        <dc:Bounds x="970" y="100" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- Call Activity: Credit Obtaining -->
+      <bpmndi:BPMNShape id="Shape_creditObtaining" bpmnElement="credit-obtaining-call-activity">
+        <dc:Bounds x="970" y="280" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- Gateway: Merge Services -->
+      <bpmndi:BPMNShape id="Shape_mergeServiceGateway" bpmnElement="mergeServiceGateway"
+                        isMarkerVisible="true">
+        <dc:Bounds x="1115" y="195" width="50" height="50" />
+      </bpmndi:BPMNShape>
+
+      <!-- Call Activity: Going Home -->
+      <bpmndi:BPMNShape id="Shape_goingHome" bpmnElement="going-home-call-activity">
+        <dc:Bounds x="1210" y="180" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- Signal Event: Success -->
+      <bpmndi:BPMNShape id="Shape_signalSuccess" bpmnElement="signalSuccessEvent">
+        <dc:Bounds x="1362" y="202" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1346" y="245" width="69" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- End Event -->
+      <bpmndi:BPMNShape id="Shape_endMainProcess" bpmnElement="endMainProcessEvent">
+        <dc:Bounds x="1452" y="202" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1426" y="245" width="88" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Sequence Flows -->
+      <bpmndi:BPMNEdge id="Edge_toGoToBank" bpmnElement="Flow_toGoToBank">
+        <di:waypoint x="188" y="220" />
+        <di:waypoint x="240" y="220" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_toIsTransportTaxiGateway" bpmnElement="Flow_toIsTransportTaxiGateway">
+        <di:waypoint x="340" y="220" />
+        <di:waypoint x="395" y="220" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_taxiYes" bpmnElement="Flow_taxiYes">
+        <di:waypoint x="420" y="195" />
+        <di:waypoint x="420" y="140" />
+        <di:waypoint x="490" y="140" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="428" y="165" width="18" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_afterTaxiPayment" bpmnElement="Flow_afterTaxiPayment">
+        <di:waypoint x="590" y="140" />
+        <di:waypoint x="660" y="140" />
+        <di:waypoint x="660" y="195" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_taxiNo" bpmnElement="Flow_taxiNo">
+        <di:waypoint x="445" y="220" />
+        <di:waypoint x="635" y="220" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="533" y="202" width="15" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_toGetTicket" bpmnElement="Flow_toGetTicket">
+        <di:waypoint x="685" y="220" />
+        <di:waypoint x="730" y="220" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_toTicketTypeGateway" bpmnElement="Flow_toTicketTypeGateway">
+        <di:waypoint x="830" y="220" />
+        <di:waypoint x="875" y="220" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_toDepositOpening" bpmnElement="Flow_toDepositOpening">
+        <di:waypoint x="900" y="195" />
+        <di:waypoint x="900" y="140" />
+        <di:waypoint x="970" y="140" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="908" y="165" width="38" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_afterDepositOpening" bpmnElement="Flow_afterDepositOpening">
+        <di:waypoint x="1070" y="140" />
+        <di:waypoint x="1140" y="140" />
+        <di:waypoint x="1140" y="195" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_toCreditObtaining" bpmnElement="Flow_toCreditObtaining">
+        <di:waypoint x="900" y="245" />
+        <di:waypoint x="900" y="320" />
+        <di:waypoint x="970" y="320" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="908" y="280" width="30" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_afterCreditObtaining" bpmnElement="Flow_afterCreditObtaining">
+        <di:waypoint x="1070" y="320" />
+        <di:waypoint x="1140" y="320" />
+        <di:waypoint x="1140" y="245" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_toGoingHome" bpmnElement="Flow_toGoingHome">
+        <di:waypoint x="1165" y="220" />
+        <di:waypoint x="1210" y="220" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_toSignalSuccess" bpmnElement="Flow_toSignalSuccess">
+        <di:waypoint x="1310" y="220" />
+        <di:waypoint x="1362" y="220" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_toEndMainProcess" bpmnElement="Flow_toEndMainProcess">
+        <di:waypoint x="1398" y="220" />
+        <di:waypoint x="1452" y="220" />
+      </bpmndi:BPMNEdge>
+
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

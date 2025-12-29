@@ -1,0 +1,586 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  id="Definitions_depositOpening"
+                  targetNamespace="http://bpmn.io/schema/bpmn"
+                  exporter="Camunda Modeler"
+                  exporterVersion="5.22.0">
+
+  <!--
+    Deposit Opening Process
+
+    From the transcript (Integration Tests):
+    "I just have opened deposit opening BPM. And we can see that after starting this process,
+    the token going to arrive to provide a passport service task. Additionally we have a
+    synchronous continuation here. So we should manually execute this task in our test."
+
+    "In case it successfully passed, token will arrive here to deposit list providing ID.
+    Here we don't have any synchronous continuation, so Commando going to automatically done
+    this task. And token will going to arrive here to another one, user task, to take a look
+    at deposit list."
+
+    Process flow:
+    1. Start Event
+    2. Service Task: Passport Providing (passport-providing-id) - async before
+    3. Service Task: Deposit List Providing (deposit-list-providing-id)
+    4. User Task: Deposit Choosing (deposit-choosing-id)
+    5. Exclusive Gateway: Is Deposit Selected?
+    6. Exclusive Gateway: Is New Client?
+    7. Service Task: Client Existing Checking (client-existing-checking-id)
+    8. Service Task: Client Full Validation / Client Particular Validation
+    9. Exclusive Gateway: Is Client Successfully Passed Validation?
+    10. Service Task: Start Verification SMS (start-verification-sms-delegate-id)
+    11. Receive Task: End Verification SMS (end-verification-sms-delegate-id)
+    12. Service Task: Document Preparation (document-preparation-id)
+    13. User Task: Read and Sign Contract (read-and-sign-contract-id)
+    14. Service Task: Deposit Replenishment
+    15. Service Task: Money Count Verification
+    16. End Event
+  -->
+
+  <!-- Error Definitions -->
+  <bpmn:error id="Error_suddenOperationInterruption" name="Sudden Operation Interruption"
+              errorCode="sudden-operation-interruption-error" />
+  <bpmn:error id="Error_depositChoosingLimit" name="Deposit Choosing Limit Exceeded"
+              errorCode="deposit-choosing-limit-error" />
+  <bpmn:error id="Error_clientValidation" name="Client Validation Error"
+              errorCode="client-validation-error" />
+  <bpmn:error id="Error_insufficientFunds" name="Insufficient Funds"
+              errorCode="insufficient-funds-error" />
+
+  <!-- Message Definitions -->
+  <bpmn:message id="Message_smsVerificationSuccess" name="messageSuccessSmsVerification" />
+  <bpmn:message id="Message_smsVerificationFailed" name="messageFailedSmsVerification" />
+
+  <bpmn:process id="deposit-opening" name="Deposit Opening Process" isExecutable="true"
+                camunda:historyTimeToLive="P1D">
+
+    <!-- ==================== CLIENT LANE ==================== -->
+
+    <!-- Start Event -->
+    <bpmn:startEvent id="startDepositOpeningEvent" name="Start Deposit Opening">
+      <bpmn:outgoing>Flow_toPassportProviding</bpmn:outgoing>
+    </bpmn:startEvent>
+
+    <bpmn:sequenceFlow id="Flow_toPassportProviding" sourceRef="startDepositOpeningEvent"
+                       targetRef="passport-providing-id" />
+
+    <!-- Service Task: Passport Providing - Client provides passport -->
+    <!-- From transcript: "token going to arrive to provide a passport service task.
+         Additionally we have a synchronous continuation here." -->
+    <bpmn:serviceTask id="passport-providing-id" name="Passport Providing"
+                      camunda:delegateExpression="${passportProvidingDelegate}"
+                      camunda:asyncBefore="true">
+      <bpmn:incoming>Flow_toPassportProviding</bpmn:incoming>
+      <bpmn:outgoing>Flow_toDepositListProviding</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <!-- Error Boundary Event: Client Forgot Passport -->
+    <bpmn:boundaryEvent id="boundaryErrorPassport" name="Passport Missing"
+                        attachedToRef="passport-providing-id">
+      <bpmn:outgoing>Flow_toRunOutOfBank</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="ErrorEventDefinition_passport"
+                                  errorRef="Error_suddenOperationInterruption" />
+    </bpmn:boundaryEvent>
+
+    <bpmn:sequenceFlow id="Flow_toRunOutOfBank" sourceRef="boundaryErrorPassport"
+                       targetRef="runOutOfBankScript" />
+
+    <!-- Script Task: Run Out of Bank -->
+    <bpmn:scriptTask id="runOutOfBankScript" name="Run Out of Bank"
+                     scriptFormat="javascript"
+                     camunda:resource="script/deposit/run-out-of-bank-script.js">
+      <bpmn:incoming>Flow_toRunOutOfBank</bpmn:incoming>
+      <bpmn:outgoing>Flow_toEndRunOut</bpmn:outgoing>
+    </bpmn:scriptTask>
+
+    <bpmn:sequenceFlow id="Flow_toEndRunOut" sourceRef="runOutOfBankScript"
+                       targetRef="endEventRunOut" />
+
+    <bpmn:endEvent id="endEventRunOut" name="Client Left Bank">
+      <bpmn:incoming>Flow_toEndRunOut</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <!-- ==================== BANK LANE ==================== -->
+
+    <bpmn:sequenceFlow id="Flow_toDepositListProviding" sourceRef="passport-providing-id"
+                       targetRef="deposit-list-providing-id" />
+
+    <!-- Service Task: Deposit List Providing -->
+    <!-- From transcript: "Here we don't have any synchronous continuation,
+         so Commando going to automatically done this task" -->
+    <bpmn:serviceTask id="deposit-list-providing-id" name="Deposit List Providing"
+                      camunda:delegateExpression="${depositListProvidingDelegate}">
+      <bpmn:incoming>Flow_toDepositListProviding</bpmn:incoming>
+      <bpmn:outgoing>Flow_toDepositChoosing</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:sequenceFlow id="Flow_toDepositChoosing" sourceRef="deposit-list-providing-id"
+                       targetRef="deposit-choosing-id" />
+
+    <!-- User Task: Deposit Choosing -->
+    <!-- From transcript: "And token will going to arrive here to another one,
+         user task, to take a look at deposit list" -->
+    <bpmn:userTask id="deposit-choosing-id" name="Take a Look at Deposit List and Choose One"
+                   camunda:formKey="embedded:app:forms/select-bank-deposit.form">
+      <bpmn:extensionElements>
+        <camunda:formData>
+          <camunda:formField id="depositName" label="Select Deposit" type="string" />
+        </camunda:formData>
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_toDepositChoosing</bpmn:incoming>
+      <bpmn:incoming>Flow_loopBackToDepositChoosing</bpmn:incoming>
+      <bpmn:outgoing>Flow_toIsDepositSelected</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:sequenceFlow id="Flow_toIsDepositSelected" sourceRef="deposit-choosing-id"
+                       targetRef="isDepositSelectedGateway" />
+
+    <!-- Exclusive Gateway: Is Deposit Selected? -->
+    <!-- From transcript: "Next one is gateway is deposit selected" -->
+    <bpmn:exclusiveGateway id="isDepositSelectedGateway" name="Is Deposit Selected?">
+      <bpmn:incoming>Flow_toIsDepositSelected</bpmn:incoming>
+      <bpmn:outgoing>Flow_depositSelected</bpmn:outgoing>
+      <bpmn:outgoing>Flow_depositNotSelected</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <!-- Deposit Not Selected - check counter -->
+    <bpmn:sequenceFlow id="Flow_depositNotSelected" name="No" sourceRef="isDepositSelectedGateway"
+                       targetRef="depositChoosingCountDelegate">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">
+        ${depositName == null || depositName == ''}
+      </bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+
+    <!-- Service Task: Deposit Choosing Count -->
+    <bpmn:serviceTask id="depositChoosingCountDelegate" name="Check Deposit Choosing Count"
+                      camunda:delegateExpression="${depositChoosingCountDelegate}">
+      <bpmn:incoming>Flow_depositNotSelected</bpmn:incoming>
+      <bpmn:outgoing>Flow_loopBackToDepositChoosing</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <!-- Error Boundary Event: Deposit Choosing Limit Exceeded -->
+    <bpmn:boundaryEvent id="boundaryErrorDepositChoosing" name="Choosing Limit Exceeded"
+                        attachedToRef="depositChoosingCountDelegate">
+      <bpmn:outgoing>Flow_toEndDepositLimit</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="ErrorEventDefinition_depositLimit"
+                                  errorRef="Error_depositChoosingLimit" />
+    </bpmn:boundaryEvent>
+
+    <bpmn:sequenceFlow id="Flow_toEndDepositLimit" sourceRef="boundaryErrorDepositChoosing"
+                       targetRef="endEventDepositLimit" />
+
+    <bpmn:endEvent id="endEventDepositLimit" name="Deposit Choosing Limit Exceeded">
+      <bpmn:incoming>Flow_toEndDepositLimit</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:sequenceFlow id="Flow_loopBackToDepositChoosing" sourceRef="depositChoosingCountDelegate"
+                       targetRef="deposit-choosing-id" />
+
+    <!-- Deposit Selected - continue flow -->
+    <bpmn:sequenceFlow id="Flow_depositSelected" name="Yes" sourceRef="isDepositSelectedGateway"
+                       targetRef="client-existing-checking-id">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">
+        ${depositName != null &amp;&amp; depositName != ''}
+      </bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+
+    <!-- Service Task: Client Existing Checking -->
+    <!-- From transcript: "We should check is new client existing one" -->
+    <bpmn:serviceTask id="client-existing-checking-id" name="Client Existing Checking"
+                      camunda:delegateExpression="${clientExistingCheckingDelegate}">
+      <bpmn:incoming>Flow_depositSelected</bpmn:incoming>
+      <bpmn:outgoing>Flow_toIsExistingClientGateway</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:sequenceFlow id="Flow_toIsExistingClientGateway" sourceRef="client-existing-checking-id"
+                       targetRef="isExistingClientGateway" />
+
+    <!-- Exclusive Gateway: Is Existing Client? -->
+    <bpmn:exclusiveGateway id="isExistingClientGateway" name="Is Existing Client?">
+      <bpmn:incoming>Flow_toIsExistingClientGateway</bpmn:incoming>
+      <bpmn:outgoing>Flow_existingClient</bpmn:outgoing>
+      <bpmn:outgoing>Flow_newClient</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <!-- Existing Client - Particular Validation -->
+    <!-- From transcript: "particular validation" -->
+    <bpmn:sequenceFlow id="Flow_existingClient" name="Yes" sourceRef="isExistingClientGateway"
+                       targetRef="particular-validation-id">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">
+        ${isExistingClient == true}
+      </bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+
+    <bpmn:serviceTask id="particular-validation-id" name="Client Particular Validation"
+                      camunda:delegateExpression="${clientParticularValidationDelegate}">
+      <bpmn:incoming>Flow_existingClient</bpmn:incoming>
+      <bpmn:outgoing>Flow_afterParticularValidation</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:sequenceFlow id="Flow_afterParticularValidation" sourceRef="particular-validation-id"
+                       targetRef="mergeValidationGateway" />
+
+    <!-- New Client - Full Validation -->
+    <bpmn:sequenceFlow id="Flow_newClient" name="No" sourceRef="isExistingClientGateway"
+                       targetRef="full-validation-id">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">
+        ${isExistingClient == false}
+      </bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+
+    <bpmn:serviceTask id="full-validation-id" name="Client Full Validation"
+                      camunda:delegateExpression="${clientFullValidationDelegate}">
+      <bpmn:incoming>Flow_newClient</bpmn:incoming>
+      <bpmn:outgoing>Flow_afterFullValidation</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <!-- Error Boundary Event: Police Wanted / Blacklist -->
+    <bpmn:boundaryEvent id="boundaryErrorValidation" name="Validation Failed"
+                        attachedToRef="full-validation-id">
+      <bpmn:outgoing>Flow_toCallPolice</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="ErrorEventDefinition_validation"
+                                  errorRef="Error_clientValidation" />
+    </bpmn:boundaryEvent>
+
+    <bpmn:sequenceFlow id="Flow_toCallPolice" sourceRef="boundaryErrorValidation"
+                       targetRef="callPoliceScript" />
+
+    <!-- Script Task: Call Police -->
+    <bpmn:scriptTask id="callPoliceScript" name="Call Police"
+                     scriptFormat="javascript"
+                     camunda:resource="script/deposit/call-police-script.js">
+      <bpmn:incoming>Flow_toCallPolice</bpmn:incoming>
+      <bpmn:outgoing>Flow_toEndPolice</bpmn:outgoing>
+    </bpmn:scriptTask>
+
+    <bpmn:sequenceFlow id="Flow_toEndPolice" sourceRef="callPoliceScript"
+                       targetRef="endEventPolice" />
+
+    <bpmn:endEvent id="endEventPolice" name="Client Arrested">
+      <bpmn:incoming>Flow_toEndPolice</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:sequenceFlow id="Flow_afterFullValidation" sourceRef="full-validation-id"
+                       targetRef="mergeValidationGateway" />
+
+    <!-- Merge Gateway after validation -->
+    <bpmn:exclusiveGateway id="mergeValidationGateway" name="Merge Validation">
+      <bpmn:incoming>Flow_afterParticularValidation</bpmn:incoming>
+      <bpmn:incoming>Flow_afterFullValidation</bpmn:incoming>
+      <bpmn:outgoing>Flow_toIsValidationPassed</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:sequenceFlow id="Flow_toIsValidationPassed" sourceRef="mergeValidationGateway"
+                       targetRef="isValidationPassedGateway" />
+
+    <!-- Exclusive Gateway: Is Client Successfully Passed Validation? -->
+    <!-- From transcript: "Is client successfully passed validation" -->
+    <bpmn:exclusiveGateway id="isValidationPassedGateway" name="Is Client Successfully Passed Validation?">
+      <bpmn:incoming>Flow_toIsValidationPassed</bpmn:incoming>
+      <bpmn:outgoing>Flow_validationPassed</bpmn:outgoing>
+      <bpmn:outgoing>Flow_validationFailed</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <!-- Validation Passed - continue to SMS verification -->
+    <bpmn:sequenceFlow id="Flow_validationPassed" name="Yes" sourceRef="isValidationPassedGateway"
+                       targetRef="start-verification-sms-delegate-id">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">
+        ${isValidUser == true}
+      </bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+
+    <!-- Validation Failed - end process -->
+    <bpmn:sequenceFlow id="Flow_validationFailed" name="No" sourceRef="isValidationPassedGateway"
+                       targetRef="endEventValidationFailed">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">
+        ${isValidUser == false}
+      </bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+
+    <bpmn:endEvent id="endEventValidationFailed" name="Validation Failed">
+      <bpmn:incoming>Flow_validationFailed</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <!-- Service Task: Start Verification SMS -->
+    <!-- From transcript: "Start verification SMS delegate should be invoked as well" -->
+    <bpmn:serviceTask id="start-verification-sms-delegate-id" name="Start Verification SMS"
+                      camunda:delegateExpression="${startVerificationSmsDelegate}">
+      <bpmn:incoming>Flow_validationPassed</bpmn:incoming>
+      <bpmn:outgoing>Flow_toEndVerificationSms</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:sequenceFlow id="Flow_toEndVerificationSms" sourceRef="start-verification-sms-delegate-id"
+                       targetRef="end-verification-sms-delegate-id" />
+
+    <!-- Receive Task: End Verification SMS - Wait for SMS verification result -->
+    <!-- From transcript: "token in should waiting on end verification SMS delegate...
+         it is a received message task. So token will stay here and waiting for receiving some message" -->
+    <bpmn:receiveTask id="end-verification-sms-delegate-id" name="End Verification SMS"
+                      messageRef="Message_smsVerificationSuccess">
+      <bpmn:incoming>Flow_toEndVerificationSms</bpmn:incoming>
+      <bpmn:outgoing>Flow_toDocumentPreparation</bpmn:outgoing>
+    </bpmn:receiveTask>
+
+    <!-- Error Boundary Event: SMS Verification Failed -->
+    <bpmn:boundaryEvent id="boundaryEventSmsFailedMessage" name="SMS Verification Failed"
+                        attachedToRef="end-verification-sms-delegate-id">
+      <bpmn:outgoing>Flow_toEndSmsFailed</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="MessageEventDefinition_smsFailed"
+                                    messageRef="Message_smsVerificationFailed" />
+    </bpmn:boundaryEvent>
+
+    <bpmn:sequenceFlow id="Flow_toEndSmsFailed" sourceRef="boundaryEventSmsFailedMessage"
+                       targetRef="endEventSmsFailed" />
+
+    <bpmn:endEvent id="endEventSmsFailed" name="SMS Verification Failed">
+      <bpmn:incoming>Flow_toEndSmsFailed</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:sequenceFlow id="Flow_toDocumentPreparation" sourceRef="end-verification-sms-delegate-id"
+                       targetRef="document-preparation-id" />
+
+    <!-- Service Task: Document Preparation -->
+    <!-- From transcript: "After he will be going forward. Here. So. Let's copy it.
+         And assert that. Deposit opening process. Has passed. And verification SMS delegate.
+         Has passed. Document preparation ID" -->
+    <bpmn:serviceTask id="document-preparation-id" name="Document Preparation"
+                      camunda:delegateExpression="${documentPreparationDelegate}">
+      <bpmn:incoming>Flow_toDocumentPreparation</bpmn:incoming>
+      <bpmn:outgoing>Flow_toReadAndSignContract</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:sequenceFlow id="Flow_toReadAndSignContract" sourceRef="document-preparation-id"
+                       targetRef="read-and-sign-contract-id" />
+
+    <!-- User Task: Read and Sign Contract -->
+    <!-- From transcript: "And waiting in read and sign contract ID" -->
+    <bpmn:userTask id="read-and-sign-contract-id" name="Read and Sign Contract"
+                   camunda:formKey="embedded:app:forms/contract-signing.form">
+      <bpmn:extensionElements>
+        <camunda:formData>
+          <camunda:formField id="contractSigned" label="Sign Contract" type="boolean" />
+        </camunda:formData>
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_toReadAndSignContract</bpmn:incoming>
+      <bpmn:outgoing>Flow_toDepositReplenishment</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:sequenceFlow id="Flow_toDepositReplenishment" sourceRef="read-and-sign-contract-id"
+                       targetRef="depositReplenishmentUserTask" />
+
+    <!-- User Task: Deposit Replenishment -->
+    <bpmn:userTask id="depositReplenishmentUserTask" name="Deposit Replenishment"
+                   camunda:formKey="embedded:app:forms/deposit-replenishment.form">
+      <bpmn:extensionElements>
+        <camunda:formData>
+          <camunda:formField id="replenishmentAmount" label="Amount to Deposit" type="string" />
+        </camunda:formData>
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_toDepositReplenishment</bpmn:incoming>
+      <bpmn:outgoing>Flow_toDepositReplenishmentService</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:sequenceFlow id="Flow_toDepositReplenishmentService" sourceRef="depositReplenishmentUserTask"
+                       targetRef="deposit-replenishment-id" />
+
+    <!-- Service Task: Deposit Replenishment Processing -->
+    <bpmn:serviceTask id="deposit-replenishment-id" name="Process Deposit Replenishment"
+                      camunda:delegateExpression="${depositReplenishmentDelegate}">
+      <bpmn:incoming>Flow_toDepositReplenishmentService</bpmn:incoming>
+      <bpmn:outgoing>Flow_toMoneyCountVerification</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <!-- Error Boundary Event: Insufficient Funds -->
+    <bpmn:boundaryEvent id="boundaryErrorInsufficientFunds" name="Insufficient Funds"
+                        attachedToRef="deposit-replenishment-id">
+      <bpmn:outgoing>Flow_toEndInsufficientFunds</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="ErrorEventDefinition_insufficientFunds"
+                                  errorRef="Error_insufficientFunds" />
+    </bpmn:boundaryEvent>
+
+    <bpmn:sequenceFlow id="Flow_toEndInsufficientFunds" sourceRef="boundaryErrorInsufficientFunds"
+                       targetRef="endEventInsufficientFunds" />
+
+    <bpmn:endEvent id="endEventInsufficientFunds" name="Insufficient Funds">
+      <bpmn:incoming>Flow_toEndInsufficientFunds</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:sequenceFlow id="Flow_toMoneyCountVerification" sourceRef="deposit-replenishment-id"
+                       targetRef="money-count-verification-id" />
+
+    <!-- Service Task: Money Count Verification -->
+    <bpmn:serviceTask id="money-count-verification-id" name="Money Count Verification"
+                      camunda:delegateExpression="${moneyCountVerificationDelegate}">
+      <bpmn:incoming>Flow_toMoneyCountVerification</bpmn:incoming>
+      <bpmn:outgoing>Flow_toEndDepositSuccess</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:sequenceFlow id="Flow_toEndDepositSuccess" sourceRef="money-count-verification-id"
+                       targetRef="endEventDepositSuccess" />
+
+    <!-- End Event: Deposit Opening Successful -->
+    <bpmn:endEvent id="endEventDepositSuccess" name="Deposit Opening Successful">
+      <bpmn:incoming>Flow_toEndDepositSuccess</bpmn:incoming>
+    </bpmn:endEvent>
+
+  </bpmn:process>
+
+  <bpmndi:BPMNDiagram id="BPMNDiagram_depositOpening">
+    <bpmndi:BPMNPlane id="BPMNPlane_depositOpening" bpmnElement="deposit-opening">
+
+      <!-- Start Event -->
+      <bpmndi:BPMNShape id="Shape_startDepositOpening" bpmnElement="startDepositOpeningEvent">
+        <dc:Bounds x="152" y="202" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="132" y="245" width="76" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Service Task: Passport Providing -->
+      <bpmndi:BPMNShape id="Shape_passportProviding" bpmnElement="passport-providing-id">
+        <dc:Bounds x="240" y="180" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- Boundary Event: Passport Missing -->
+      <bpmndi:BPMNShape id="Shape_boundaryErrorPassport" bpmnElement="boundaryErrorPassport">
+        <dc:Bounds x="272" y="242" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="248" y="285" width="85" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Script Task: Run Out of Bank -->
+      <bpmndi:BPMNShape id="Shape_runOutOfBank" bpmnElement="runOutOfBankScript">
+        <dc:Bounds x="240" y="330" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- End Event: Run Out -->
+      <bpmndi:BPMNShape id="Shape_endRunOut" bpmnElement="endEventRunOut">
+        <dc:Bounds x="152" y="352" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="133" y="395" width="76" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Service Task: Deposit List Providing -->
+      <bpmndi:BPMNShape id="Shape_depositListProviding" bpmnElement="deposit-list-providing-id">
+        <dc:Bounds x="390" y="180" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- User Task: Deposit Choosing -->
+      <bpmndi:BPMNShape id="Shape_depositChoosing" bpmnElement="deposit-choosing-id">
+        <dc:Bounds x="540" y="180" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- Gateway: Is Deposit Selected -->
+      <bpmndi:BPMNShape id="Shape_isDepositSelected" bpmnElement="isDepositSelectedGateway"
+                        isMarkerVisible="true">
+        <dc:Bounds x="695" y="195" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="677" y="171" width="86" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Remaining elements would continue in the diagram -->
+      <!-- For brevity, showing the key shapes -->
+
+      <!-- Service Task: Client Existing Checking -->
+      <bpmndi:BPMNShape id="Shape_clientExisting" bpmnElement="client-existing-checking-id">
+        <dc:Bounds x="800" y="180" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- Gateway: Is Existing Client -->
+      <bpmndi:BPMNShape id="Shape_isExistingClient" bpmnElement="isExistingClientGateway"
+                        isMarkerVisible="true">
+        <dc:Bounds x="955" y="195" width="50" height="50" />
+      </bpmndi:BPMNShape>
+
+      <!-- Service Task: Particular Validation -->
+      <bpmndi:BPMNShape id="Shape_particularValidation" bpmnElement="particular-validation-id">
+        <dc:Bounds x="1050" y="100" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- Service Task: Full Validation -->
+      <bpmndi:BPMNShape id="Shape_fullValidation" bpmnElement="full-validation-id">
+        <dc:Bounds x="1050" y="280" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- Gateway: Merge Validation -->
+      <bpmndi:BPMNShape id="Shape_mergeValidation" bpmnElement="mergeValidationGateway"
+                        isMarkerVisible="true">
+        <dc:Bounds x="1195" y="195" width="50" height="50" />
+      </bpmndi:BPMNShape>
+
+      <!-- Gateway: Is Validation Passed -->
+      <bpmndi:BPMNShape id="Shape_isValidationPassed" bpmnElement="isValidationPassedGateway"
+                        isMarkerVisible="true">
+        <dc:Bounds x="1295" y="195" width="50" height="50" />
+      </bpmndi:BPMNShape>
+
+      <!-- Service Task: Start Verification SMS -->
+      <bpmndi:BPMNShape id="Shape_startVerificationSms" bpmnElement="start-verification-sms-delegate-id">
+        <dc:Bounds x="1400" y="180" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- Receive Task: End Verification SMS -->
+      <bpmndi:BPMNShape id="Shape_endVerificationSms" bpmnElement="end-verification-sms-delegate-id">
+        <dc:Bounds x="1550" y="180" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- Service Task: Document Preparation -->
+      <bpmndi:BPMNShape id="Shape_documentPreparation" bpmnElement="document-preparation-id">
+        <dc:Bounds x="1700" y="180" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- User Task: Read and Sign Contract -->
+      <bpmndi:BPMNShape id="Shape_readAndSign" bpmnElement="read-and-sign-contract-id">
+        <dc:Bounds x="1850" y="180" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- End Event: Success -->
+      <bpmndi:BPMNShape id="Shape_endDepositSuccess" bpmnElement="endEventDepositSuccess">
+        <dc:Bounds x="2402" y="202" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2376" y="245" width="88" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Sequence Flows (key ones) -->
+      <bpmndi:BPMNEdge id="Edge_toPassportProviding" bpmnElement="Flow_toPassportProviding">
+        <di:waypoint x="188" y="220" />
+        <di:waypoint x="240" y="220" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_toRunOutOfBank" bpmnElement="Flow_toRunOutOfBank">
+        <di:waypoint x="290" y="278" />
+        <di:waypoint x="290" y="330" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_toEndRunOut" bpmnElement="Flow_toEndRunOut">
+        <di:waypoint x="240" y="370" />
+        <di:waypoint x="188" y="370" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_toDepositListProviding" bpmnElement="Flow_toDepositListProviding">
+        <di:waypoint x="340" y="220" />
+        <di:waypoint x="390" y="220" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_toDepositChoosing" bpmnElement="Flow_toDepositChoosing">
+        <di:waypoint x="490" y="220" />
+        <di:waypoint x="540" y="220" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_toIsDepositSelected" bpmnElement="Flow_toIsDepositSelected">
+        <di:waypoint x="640" y="220" />
+        <di:waypoint x="695" y="220" />
+      </bpmndi:BPMNEdge>
+
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

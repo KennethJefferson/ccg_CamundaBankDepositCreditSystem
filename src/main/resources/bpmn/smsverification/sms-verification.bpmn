@@ -1,0 +1,421 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  id="Definitions_smsVerification"
+                  targetNamespace="http://bpmn.io/schema/bpmn"
+                  exporter="Camunda Modeler"
+                  exporterVersion="5.22.0">
+
+  <!--
+    SMS Verification Process
+
+    From the transcript (Integration Tests):
+    "SMS verification process just to Recap Start from Verification SMS Start message.
+    Next task is Java Delegate Prepare and Send Verification SMS ID
+    And as you see here, there are no asynchronous continuation.
+    Next task is Verification SMS Handling
+    And only in Provide SMS Validation Code the token will stop and waiting for us
+    to do some manual things in our test."
+
+    "By using the create process instance query, we have find the SMS verification process.
+    Assert that this process is not null. Assert that as a first step this process is waiting
+    in start message ID. Check that it is not now. And asserts that SMS verification process
+    has passed a few our service tasks and waiting us in the user task."
+
+    Process flow:
+    1. Message Start Event (start-message-id) - triggered by messageStartSmsVerification
+    2. Service Task: Prepare and Send Verification SMS (prepare-and-send-verification-sms-id)
+    3. Service Task: Verification SMS Handling (verification-sms-handling-id) - SmsObtainingByClientDelegate
+    4. User Task: Provide SMS Validation Code (provide-sms-validation-code-id)
+    5. Exclusive Gateway: Validate Code from SMS (validate-code-from-sms-id)
+    6a. Success path: Service Task - Send Success Verification SMS (send-success-verification-sms-id)
+    6b. Failure path: Loop back to prepare SMS or end with error
+    7. End Event
+  -->
+
+  <!-- Message Definitions -->
+  <bpmn:message id="Message_startSmsVerification" name="messageStartSmsVerification" />
+  <bpmn:message id="Message_successSmsVerification" name="messageSuccessSmsVerification" />
+  <bpmn:message id="Message_failedSmsVerification" name="messageFailedSmsVerification" />
+
+  <!-- Error Definitions -->
+  <bpmn:error id="Error_smsVerificationFailed" name="SMS Verification Failed"
+              errorCode="sms-validation-error" />
+  <bpmn:error id="Error_verificationSmsNotObtained" name="Verification SMS Not Obtained"
+              errorCode="verificationSmsNotObtained" />
+  <bpmn:error id="Error_limitExceeded" name="Limit of Verification SMS Attempts Exceeded"
+              errorCode="limitOfVerificationSmsAttemptsExceeded" />
+
+  <bpmn:process id="sms-verification" name="SMS Verification Process" isExecutable="true"
+                camunda:historyTimeToLive="P1D">
+
+    <!-- Message Start Event -->
+    <!-- From transcript: "SMS verification process just to Recap Start from
+         Verification SMS Start message" -->
+    <bpmn:startEvent id="start-message-id" name="Start SMS Verification">
+      <bpmn:outgoing>Flow_toPrepareAndSend</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="MessageEventDefinition_start"
+                                    messageRef="Message_startSmsVerification" />
+    </bpmn:startEvent>
+
+    <bpmn:sequenceFlow id="Flow_toPrepareAndSend" sourceRef="start-message-id"
+                       targetRef="prepare-and-send-verification-sms-id" />
+
+    <!-- Service Task: Prepare and Send Verification SMS -->
+    <!-- From transcript: "Next task is Java Delegate Prepare and Send Verification SMS ID
+         And as you see here, there are no asynchronous continuation." -->
+    <bpmn:serviceTask id="prepare-and-send-verification-sms-id"
+                      name="Prepare and Send Verification SMS"
+                      camunda:delegateExpression="${prepareSmsDelegate}">
+      <bpmn:incoming>Flow_toPrepareAndSend</bpmn:incoming>
+      <bpmn:incoming>Flow_retryPrepareAndSend</bpmn:incoming>
+      <bpmn:outgoing>Flow_toVerificationHandling</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:sequenceFlow id="Flow_toVerificationHandling" sourceRef="prepare-and-send-verification-sms-id"
+                       targetRef="verification-sms-handling-id" />
+
+    <!-- Service Task: Verification SMS Handling (Client obtains SMS) -->
+    <!-- From transcript: "Next task is Verification SMS Handling" -->
+    <bpmn:serviceTask id="verification-sms-handling-id" name="Verification SMS Handling"
+                      camunda:delegateExpression="${smsObtainingByClientDelegate}">
+      <bpmn:incoming>Flow_toVerificationHandling</bpmn:incoming>
+      <bpmn:outgoing>Flow_toProvideSmsCode</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <!-- Error Boundary Event: SMS Not Obtained -->
+    <bpmn:boundaryEvent id="boundaryEventSmsNotObtained" name="SMS Not Obtained"
+                        attachedToRef="verification-sms-handling-id">
+      <bpmn:outgoing>Flow_toCheckRetryCount</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="ErrorEventDefinition_smsNotObtained"
+                                  errorRef="Error_verificationSmsNotObtained" />
+    </bpmn:boundaryEvent>
+
+    <bpmn:sequenceFlow id="Flow_toCheckRetryCount" sourceRef="boundaryEventSmsNotObtained"
+                       targetRef="checkRetryCountGateway" />
+
+    <!-- Exclusive Gateway: Check Retry Count -->
+    <bpmn:exclusiveGateway id="checkRetryCountGateway" name="Can Retry?">
+      <bpmn:incoming>Flow_toCheckRetryCount</bpmn:incoming>
+      <bpmn:outgoing>Flow_retryAllowed</bpmn:outgoing>
+      <bpmn:outgoing>Flow_retryNotAllowed</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <!-- Retry Allowed - loop back -->
+    <bpmn:sequenceFlow id="Flow_retryAllowed" name="Yes" sourceRef="checkRetryCountGateway"
+                       targetRef="prepare-and-send-verification-sms-id">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">
+        ${sendMobileCodeCount &lt; 3}
+      </bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+
+    <!-- Retry Not Allowed - send failure message -->
+    <bpmn:sequenceFlow id="Flow_retryNotAllowed" name="No" sourceRef="checkRetryCountGateway"
+                       targetRef="sendFailedVerificationSmsId">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">
+        ${sendMobileCodeCount >= 3}
+      </bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+
+    <bpmn:sequenceFlow id="Flow_toProvideSmsCode" sourceRef="verification-sms-handling-id"
+                       targetRef="provide-sms-validation-code-id" />
+
+    <!-- User Task: Provide SMS Validation Code -->
+    <!-- From transcript: "And only in Provide SMS Validation Code the token will stop
+         and waiting for us to do some manual things in our test" -->
+    <bpmn:userTask id="provide-sms-validation-code-id" name="Provide SMS Validation Code"
+                   camunda:formKey="embedded:app:forms/provide-sms-validation-code.form">
+      <bpmn:extensionElements>
+        <camunda:formData>
+          <camunda:formField id="obtainedMobileCode" label="Enter SMS Code" type="long" />
+        </camunda:formData>
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_toProvideSmsCode</bpmn:incoming>
+      <bpmn:outgoing>Flow_toValidateCode</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:sequenceFlow id="Flow_toValidateCode" sourceRef="provide-sms-validation-code-id"
+                       targetRef="smsValidationDelegate" />
+
+    <!-- Service Task: Validate SMS Code -->
+    <bpmn:serviceTask id="smsValidationDelegate" name="Validate SMS Code"
+                      camunda:delegateExpression="${smsValidationDelegate}">
+      <bpmn:incoming>Flow_toValidateCode</bpmn:incoming>
+      <bpmn:outgoing>Flow_toValidateCodeGateway</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:sequenceFlow id="Flow_toValidateCodeGateway" sourceRef="smsValidationDelegate"
+                       targetRef="validate-code-from-sms-id" />
+
+    <!-- Exclusive Gateway: Validate Code from SMS -->
+    <!-- From transcript: "First of all. It's provide SMS validation code.
+         Second one is validate code from SMS. Next one is our gateway." -->
+    <bpmn:exclusiveGateway id="validate-code-from-sms-id" name="Is Code Valid?">
+      <bpmn:incoming>Flow_toValidateCodeGateway</bpmn:incoming>
+      <bpmn:outgoing>Flow_codeValid</bpmn:outgoing>
+      <bpmn:outgoing>Flow_codeInvalid</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <!-- Code Valid - send success message -->
+    <bpmn:sequenceFlow id="Flow_codeValid" name="Yes" sourceRef="validate-code-from-sms-id"
+                       targetRef="send-success-verification-sms-id">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">
+        ${isSmsCodeValid == true}
+      </bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+
+    <!-- Service Task: Send Success Verification SMS -->
+    <!-- From transcript: "And is waiting in send success verification SMS ID" -->
+    <bpmn:serviceTask id="send-success-verification-sms-id" name="Send Success Verification SMS"
+                      camunda:delegateExpression="${sendSuccessVerificationSmsDelegate}"
+                      camunda:asyncBefore="true">
+      <bpmn:incoming>Flow_codeValid</bpmn:incoming>
+      <bpmn:outgoing>Flow_toEndSuccess</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:sequenceFlow id="Flow_toEndSuccess" sourceRef="send-success-verification-sms-id"
+                       targetRef="endEventSmsSuccess" />
+
+    <!-- End Event: SMS Verification Success -->
+    <bpmn:endEvent id="endEventSmsSuccess" name="SMS Verification Success">
+      <bpmn:incoming>Flow_toEndSuccess</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <!-- Code Invalid - retry or fail -->
+    <bpmn:sequenceFlow id="Flow_codeInvalid" name="No" sourceRef="validate-code-from-sms-id"
+                       targetRef="checkCodeRetryGateway">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">
+        ${isSmsCodeValid == false}
+      </bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+
+    <!-- Exclusive Gateway: Check Code Retry Count -->
+    <bpmn:exclusiveGateway id="checkCodeRetryGateway" name="Can Retry Code?">
+      <bpmn:incoming>Flow_codeInvalid</bpmn:incoming>
+      <bpmn:outgoing>Flow_codeRetryAllowed</bpmn:outgoing>
+      <bpmn:outgoing>Flow_codeRetryNotAllowed</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <!-- Code Retry Allowed - loop back to prepare and send -->
+    <bpmn:sequenceFlow id="Flow_codeRetryAllowed" name="Yes" sourceRef="checkCodeRetryGateway"
+                       targetRef="prepare-and-send-verification-sms-id">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">
+        ${sendMobileCodeCount &lt; 3}
+      </bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+
+    <bpmn:sequenceFlow id="Flow_retryPrepareAndSend" sourceRef="checkCodeRetryGateway"
+                       targetRef="prepare-and-send-verification-sms-id">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">
+        ${sendMobileCodeCount &lt; 3}
+      </bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+
+    <!-- Code Retry Not Allowed - send failure message -->
+    <bpmn:sequenceFlow id="Flow_codeRetryNotAllowed" name="No" sourceRef="checkCodeRetryGateway"
+                       targetRef="sendFailedVerificationSmsId">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">
+        ${sendMobileCodeCount >= 3}
+      </bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+
+    <!-- Service Task: Send Failed Verification SMS -->
+    <bpmn:serviceTask id="sendFailedVerificationSmsId" name="Send Failed Verification SMS"
+                      camunda:delegateExpression="${sendFailedVerificationSmsDelegate}"
+                      camunda:asyncBefore="true">
+      <bpmn:incoming>Flow_retryNotAllowed</bpmn:incoming>
+      <bpmn:incoming>Flow_codeRetryNotAllowed</bpmn:incoming>
+      <bpmn:outgoing>Flow_toEndFailure</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:sequenceFlow id="Flow_toEndFailure" sourceRef="sendFailedVerificationSmsId"
+                       targetRef="endEventSmsFailed" />
+
+    <!-- End Event: SMS Verification Failed -->
+    <bpmn:endEvent id="endEventSmsFailed" name="SMS Verification Failed">
+      <bpmn:incoming>Flow_toEndFailure</bpmn:incoming>
+    </bpmn:endEvent>
+
+  </bpmn:process>
+
+  <bpmndi:BPMNDiagram id="BPMNDiagram_smsVerification">
+    <bpmndi:BPMNPlane id="BPMNPlane_smsVerification" bpmnElement="sms-verification">
+
+      <!-- Start Message Event -->
+      <bpmndi:BPMNShape id="Shape_startMessage" bpmnElement="start-message-id">
+        <dc:Bounds x="152" y="202" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="132" y="245" width="76" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Service Task: Prepare and Send SMS -->
+      <bpmndi:BPMNShape id="Shape_prepareAndSend" bpmnElement="prepare-and-send-verification-sms-id">
+        <dc:Bounds x="240" y="180" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- Service Task: Verification SMS Handling -->
+      <bpmndi:BPMNShape id="Shape_verificationHandling" bpmnElement="verification-sms-handling-id">
+        <dc:Bounds x="400" y="180" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- Boundary Event: SMS Not Obtained -->
+      <bpmndi:BPMNShape id="Shape_boundaryEventSmsNotObtained" bpmnElement="boundaryEventSmsNotObtained">
+        <dc:Bounds x="432" y="242" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="408" y="285" width="85" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Gateway: Check Retry Count -->
+      <bpmndi:BPMNShape id="Shape_checkRetryCount" bpmnElement="checkRetryCountGateway"
+                        isMarkerVisible="true">
+        <dc:Bounds x="425" y="345" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="420" y="402" width="60" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- User Task: Provide SMS Validation Code -->
+      <bpmndi:BPMNShape id="Shape_provideSmsCode" bpmnElement="provide-sms-validation-code-id">
+        <dc:Bounds x="560" y="180" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- Service Task: Validate SMS Code -->
+      <bpmndi:BPMNShape id="Shape_validateSmsCode" bpmnElement="smsValidationDelegate">
+        <dc:Bounds x="720" y="180" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- Gateway: Validate Code from SMS -->
+      <bpmndi:BPMNShape id="Shape_validateCodeGateway" bpmnElement="validate-code-from-sms-id"
+                        isMarkerVisible="true">
+        <dc:Bounds x="875" y="195" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="864" y="171" width="72" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Service Task: Send Success Verification SMS -->
+      <bpmndi:BPMNShape id="Shape_sendSuccess" bpmnElement="send-success-verification-sms-id">
+        <dc:Bounds x="980" y="180" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- End Event: Success -->
+      <bpmndi:BPMNShape id="Shape_endSuccess" bpmnElement="endEventSmsSuccess">
+        <dc:Bounds x="1132" y="202" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1106" y="245" width="88" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Gateway: Check Code Retry -->
+      <bpmndi:BPMNShape id="Shape_checkCodeRetry" bpmnElement="checkCodeRetryGateway"
+                        isMarkerVisible="true">
+        <dc:Bounds x="875" y="345" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="860" y="402" width="80" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Service Task: Send Failed Verification SMS -->
+      <bpmndi:BPMNShape id="Shape_sendFailed" bpmnElement="sendFailedVerificationSmsId">
+        <dc:Bounds x="980" y="340" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- End Event: Failed -->
+      <bpmndi:BPMNShape id="Shape_endFailed" bpmnElement="endEventSmsFailed">
+        <dc:Bounds x="1132" y="362" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1106" y="405" width="88" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Sequence Flows -->
+      <bpmndi:BPMNEdge id="Edge_toPrepareAndSend" bpmnElement="Flow_toPrepareAndSend">
+        <di:waypoint x="188" y="220" />
+        <di:waypoint x="240" y="220" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_toVerificationHandling" bpmnElement="Flow_toVerificationHandling">
+        <di:waypoint x="340" y="220" />
+        <di:waypoint x="400" y="220" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_toCheckRetryCount" bpmnElement="Flow_toCheckRetryCount">
+        <di:waypoint x="450" y="278" />
+        <di:waypoint x="450" y="345" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_retryAllowed" bpmnElement="Flow_retryAllowed">
+        <di:waypoint x="425" y="370" />
+        <di:waypoint x="290" y="370" />
+        <di:waypoint x="290" y="260" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="350" y="352" width="18" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_retryNotAllowed" bpmnElement="Flow_retryNotAllowed">
+        <di:waypoint x="475" y="370" />
+        <di:waypoint x="980" y="370" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="720" y="352" width="15" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_toProvideSmsCode" bpmnElement="Flow_toProvideSmsCode">
+        <di:waypoint x="500" y="220" />
+        <di:waypoint x="560" y="220" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_toValidateCode" bpmnElement="Flow_toValidateCode">
+        <di:waypoint x="660" y="220" />
+        <di:waypoint x="720" y="220" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_toValidateCodeGateway" bpmnElement="Flow_toValidateCodeGateway">
+        <di:waypoint x="820" y="220" />
+        <di:waypoint x="875" y="220" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_codeValid" bpmnElement="Flow_codeValid">
+        <di:waypoint x="925" y="220" />
+        <di:waypoint x="980" y="220" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="945" y="202" width="18" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_toEndSuccess" bpmnElement="Flow_toEndSuccess">
+        <di:waypoint x="1080" y="220" />
+        <di:waypoint x="1132" y="220" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_codeInvalid" bpmnElement="Flow_codeInvalid">
+        <di:waypoint x="900" y="245" />
+        <di:waypoint x="900" y="345" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="908" y="292" width="15" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_codeRetryNotAllowed" bpmnElement="Flow_codeRetryNotAllowed">
+        <di:waypoint x="925" y="370" />
+        <di:waypoint x="980" y="370" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="945" y="352" width="15" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_toEndFailure" bpmnElement="Flow_toEndFailure">
+        <di:waypoint x="1080" y="380" />
+        <di:waypoint x="1132" y="380" />
+      </bpmndi:BPMNEdge>
+
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

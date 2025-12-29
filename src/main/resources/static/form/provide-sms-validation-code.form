@@ -1,0 +1,71 @@
+{
+  "components": [
+    {
+      "text": "<h1>Please take a look to your mobile phone</h1>",
+      "type": "text",
+      "id": "Field_sms_header",
+      "layout": {
+        "columns": 16
+      }
+    },
+    {
+      "text": "<h3>Find validation SMS code and put it into the form field</h3>",
+      "type": "text",
+      "id": "Field_sms_instruction",
+      "layout": {
+        "columns": 16
+      }
+    },
+    {
+      "key": "sendMobileCode",
+      "label": "Your validation code from SMS:",
+      "type": "textfield",
+      "id": "Field_sent_code",
+      "description": "This is the code that was sent to your mobile phone (visible for demo purposes)",
+      "disabled": true,
+      "layout": {
+        "columns": 6
+      }
+    },
+    {
+      "key": "obtainedMobileCode",
+      "label": "Tell your validation code to bank worker",
+      "type": "number",
+      "id": "Field_obtained_code",
+      "description": "Enter your code in format: xxxxxx (6 digits)",
+      "defaultValue": 0,
+      "decimalDigits": 0,
+      "validate": {
+        "required": true,
+        "min": 0,
+        "max": 999999
+      },
+      "layout": {
+        "columns": 6
+      }
+    },
+    {
+      "key": "sendMobileCodeCount",
+      "label": "Attempt Number",
+      "type": "textfield",
+      "id": "Field_attempt_count",
+      "description": "Current SMS send attempt",
+      "disabled": true,
+      "layout": {
+        "columns": 4
+      }
+    },
+    {
+      "text": "You have 3 attempts to enter the correct code. After 3 failed attempts, verification will fail.",
+      "type": "text",
+      "id": "Field_warning"
+    }
+  ],
+  "type": "default",
+  "id": "provide-sms-validation-code-form",
+  "exporter": {
+    "name": "Camunda Modeler",
+    "version": "5.19.0"
+  },
+  "schemaVersion": 14
+}
